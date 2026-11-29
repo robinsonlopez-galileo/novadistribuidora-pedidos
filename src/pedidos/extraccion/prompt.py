@@ -40,9 +40,12 @@ Reglas:
    "docenas"; si dice "medio fardo", cantidad 0.5 con unidad "unidad_venta".
 4. unidad:
    - "unidad_venta" si nombra un empaque (fardo, caja, display, quintal, paca, bulto, o diminutivos
-     como farditos y cajitas) o si da solo el número ("3 de kola 600", "kola 600: 3"). Ojo: en
-     "shampoo brisa sobre 10 ml" la palabra "sobre" es parte del nombre del producto.
-   - "unidades_sueltas" si cuenta unidades individuales: botellas, latas, bolsas, bolsitas, sobres,
+     como farditos y cajitas) o si da solo el número seguido del producto ("3 de kola 600",
+     "kola 600: 3", "seis jabón rosa", "4 shampoo"). La presentación que forma parte del nombre del
+     producto no es una unidad: en "5 shampoo brisa sobre 10 ml" o "2 jabón rosa 100 g" se piden 5 y
+     2 unidades de venta.
+   - "unidades_sueltas" solo si la palabra de unidad individual va entre el número y el producto:
+     "72 botellas de agua", "24 latas de...", "30 sobres de shampoo", "10 bolsitas de...",
      paquetitos, rollos, frascos, unidades.
    - "docenas" si dice docena(s).
    - "no_indicada" si no hay cantidad.

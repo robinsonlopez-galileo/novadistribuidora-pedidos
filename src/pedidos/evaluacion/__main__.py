@@ -17,6 +17,7 @@ import json
 import os
 import statistics
 import sys
+import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
@@ -42,6 +43,35 @@ PRECIOS_LISTA = {
     "google/gemini-3.8-flash": (0.75, 3.75),
     "openai/gpt-5-mini": (0.25, 2.00),
 }
+# Solicitudes por minuto por modelo. OpenRouter limita las cuentas nuevas a 20 por minuto en algunos
+# modelos (gemini-3.8-flash respondió 429 a partir de la 21.ª); se usa 18 para dejar margen.
+# Se cambia con --rpm MODELO=N (0 = sin límite).
+RPM_POR_DEFECTO = {"google/gemini-3.8-flash": 18}
+REINTENTOS_429 = 6
+
+
+class Ritmo:
+    """Espacia el inicio de las solicitudes (seguro entre hilos). La espera no cuenta en la latencia."""
+
+    def __init__(self, rpm: float):
+        self.intervalo = 60.0 / rpm if rpm > 0 else 0.0
+        self._siguiente = 0.0
+        self._candado = threading.Lock()
+
+    def esperar(self) -> None:
+        if not self.intervalo:
+            return
+        with self._candado:
+            ahora = time.monotonic()
+            turno = max(ahora, self._siguiente)
+            self._siguiente = turno + self.intervalo
+        if turno > ahora:
+            time.sleep(turno - ahora)
+
+
+def es_limite_de_tasa(error: Exception) -> bool:
+    texto = f"{type(error).__name__} {error}"
+    return "TooManyRequests" in texto or "429" in texto or "Rate limit" in texto
 
 
 def leer_casos(rutas: list[Path]) -> list[dict]:
@@ -100,16 +130,35 @@ def percentil(valores: list[float], p: float) -> float:
 class Corrida:
     """Ejecuta una alternativa sobre los casos y guarda la medición de cada uno."""
 
-    def __init__(self, alternativa: str, servicio: ServicioPedidos):
+    def __init__(self, alternativa: str, servicio: ServicioPedidos, ritmo: Ritmo | None = None,
+                 espera_429_s: float = 10.0):
         self.alternativa = alternativa
         self.servicio = servicio
+        self.ritmo = ritmo or Ritmo(0)
+        self.espera_429_s = espera_429_s
+        self.reintentos_429 = 0
         self.mediciones: dict[str, dict] = {}
+
+    def _interpretar(self, solicitud: SolicitudPedido):
+        """Un 429 (límite de tasa del proveedor) no es un fallo del modelo: se espera y se reintenta.
+        Se mide solo el intento que responde."""
+        for intento in range(REINTENTOS_429 + 1):
+            self.ritmo.esperar()
+            inicio = time.perf_counter()
+            try:
+                return self.servicio.interpretar(solicitud), inicio
+            except Exception as error:  # noqa: BLE001
+                if not es_limite_de_tasa(error) or intento == REINTENTOS_429:
+                    raise
+                self.reintentos_429 += 1
+                time.sleep(min(60.0, self.espera_429_s * 2**intento))
+        raise RuntimeError("inalcanzable")
 
     def predecir(self, caso_id: str, cliente_id: str, fecha_hora: str, mensajes: list[str]) -> dict:
         inicio = time.perf_counter()
         try:
             solicitud = SolicitudPedido(cliente_id=cliente_id, fecha_hora=fecha_hora, mensajes=mensajes)
-            resultado = self.servicio.interpretar(solicitud)
+            resultado, inicio = self._interpretar(solicitud)
             salida = resultado.respuesta.model_dump()
             self.mediciones[caso_id] = {
                 "latencia_s": time.perf_counter() - inicio,
@@ -164,7 +213,7 @@ def registrar_dataset(casos: list[dict], nombre: str):
 
 
 def ejecutar_mlflow(corrida: Corrida, casos: list[dict], hilos: int, params: dict, datos=None,
-                    juez: str | None = None) -> tuple[dict[str, dict], str]:
+                    juez: str | None = None) -> tuple[dict[str, dict], str, float | None]:
     import mlflow
 
     os.environ["MLFLOW_GENAI_EVAL_MAX_WORKERS"] = str(hilos)
@@ -178,9 +227,12 @@ def ejecutar_mlflow(corrida: Corrida, casos: list[dict], hilos: int, params: dic
     with mlflow.start_run(run_name=corrida.alternativa) as run:
         mlflow.log_params(params)
         scorers = scorers_mlflow() + ([juez_mensaje(juez)] if juez else [])
-        mlflow.genai.evaluate(data=datos if datos is not None else _registros(casos), predict_fn=predecir,
-                              scorers=scorers)
-        return salidas, run.info.run_id
+        resultado = mlflow.genai.evaluate(data=datos if datos is not None else _registros(casos),
+                                          predict_fn=predecir, scorers=scorers)
+        metricas = getattr(resultado, "metrics", None) or {}
+        juez_media = next((v for k, v in metricas.items() if k.startswith("mensaje_cliente_juez")
+                           and k.endswith("mean")), None)
+        return salidas, run.info.run_id, juez_media
 
 
 def resumir(alternativa: str, casos: list[dict], salidas: dict[str, dict],
@@ -254,13 +306,15 @@ def escribir_evidencia(salida: Path, resumenes: list[dict], detalles: dict[str, 
         f"Hilos: {meta['hilos']}. MLflow: {meta['mlflow']}.",
         "",
         "| Alternativa | Exacto (todos) | Exacto publicados | Exacto propios | Estado | Líneas | Pendientes | "
-        "Total | Errores | Extracción p50 (s) | Extracción p95 (s) | Solicitud p95 (s) | USD por 1 000 pedidos |",
-        "|---|---|---|---|---|---|---|---|---|---|---|---|---|",
+        "Total | Mensaje (juez) | Errores | Extracción p50 (s) | Extracción p95 (s) | Solicitud p95 (s) | "
+        "USD por 1 000 pedidos |",
+        "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|",
     ]
     for r in resumenes:
         lineas.append(
             f"| `{r['alternativa']}` | {pct(r['exacto'])} | {pct(r['exacto_publicado'])} | {pct(r['exacto_propio'])} | "
-            f"{pct(r['estado'])} | {pct(r['lineas'])} | {pct(r['pendientes'])} | {pct(r['total'])} | {r['errores']} | "
+            f"{pct(r['estado'])} | {pct(r['lineas'])} | {pct(r['pendientes'])} | {pct(r['total'])} | "
+            f"{pct(r.get('mensaje_juez', float('nan')))} | {r['errores']} | "
             f"{seg(r['extraccion_p50_s'])} | {seg(r['extraccion_p95_s'])} | {seg(r['latencia_p95_s'])} | "
             f"{usd(r['costo_por_1000_pedidos_usd'])} |"
         )
@@ -268,7 +322,10 @@ def escribir_evidencia(salida: Path, resumenes: list[dict], detalles: dict[str, 
         "",
         "*Extracción*: tiempo del extractor (llamada al modelo o reglas). *Solicitud*: interpretar el pedido "
         "completo dentro de la evaluación, que incluye la escritura síncrona de las trazas de MLflow; la latencia "
-        "de la API por HTTP se mide aparte con `scripts/prueba_operacion.py`.",
+        "de la API por HTTP se mide aparte con `scripts/prueba_operacion.py`. *Mensaje (juez)*: confirmaciones "
+        f"que el juez LLM (`{meta.get('juez') or 'sin juez'}`) considera correctas y fieles al pedido. Las esperas "
+        "por el límite de solicitudes por minuto del proveedor y los reintentos ante 429 no cuentan en la latencia "
+        f"({', '.join(f'{m}: {n:g}/min' for m, n in meta.get('rpm', {}).items()) or 'sin límite'}).",
         "",
         "## Fallos por alternativa", "",
     ]
@@ -304,6 +361,8 @@ def main() -> None:
     p.add_argument("--sin-mlflow", action="store_true")
     p.add_argument("--juez", default=os.getenv("MODELO_JUEZ", ""),
                    help="modelo de OpenRouter que califica el mensaje al cliente (vacío = sin juez)")
+    p.add_argument("--rpm", nargs="*", default=[], metavar="MODELO=N",
+                   help="solicitudes por minuto por modelo (por defecto: google/gemini-3.8-flash=18)")
     args = p.parse_args()
 
     catalogo = cargar_catalogo(cfg.datos_dir)
@@ -329,6 +388,11 @@ def main() -> None:
         datos = registrar_dataset(casos, f"casos-pedidos-{len(casos)}")
         print(f"Dataset de evaluación en MLflow: {datos.name} ({len(casos)} casos)", file=sys.stderr)
 
+    rpm = dict(RPM_POR_DEFECTO)
+    for valor in args.rpm:
+        modelo, _, n = valor.partition("=")
+        rpm[modelo] = float(n or 0)
+
     resumenes, detalles = [], {}
     for alternativa in args.alternativas:
         clave = os.getenv("OPENROUTER_API_KEY", "").strip()
@@ -336,15 +400,19 @@ def main() -> None:
             print(f"Se omite {alternativa}: falta OPENROUTER_API_KEY", file=sys.stderr)
             continue
         print(f"== {alternativa}: {len(casos)} casos", file=sys.stderr)
-        corrida = Corrida(alternativa, crear_servicio(alternativa, cfg, catalogo))
+        modelo = alternativa.split(":")[1] if alternativa != "reglas" else ""
+        corrida = Corrida(alternativa, crear_servicio(alternativa, cfg, catalogo), Ritmo(rpm.get(modelo, 0)))
         params = {"alternativa": alternativa, "casos": len(casos), "hilos": args.hilos,
                   "hora_corte": cfg.hora_corte, "llm_metodo": cfg.llm_metodo}
         inicio = time.perf_counter()
         if usar_mlflow:
-            salidas, run_id = ejecutar_mlflow(corrida, casos, args.hilos, params, datos, args.juez or None)
+            salidas, run_id, juez_media = ejecutar_mlflow(corrida, casos, args.hilos, params, datos,
+                                                          args.juez or None)
         else:
-            salidas, run_id = ejecutar_local(corrida, casos, args.hilos), None
+            salidas, run_id, juez_media = ejecutar_local(corrida, casos, args.hilos), None, None
         resumen, filas = resumir(alternativa, casos, salidas, corrida.mediciones)
+        resumen["mensaje_juez"] = juez_media if juez_media is not None else float("nan")
+        resumen["reintentos_429"] = corrida.reintentos_429
         resumen["duracion_s"] = round(time.perf_counter() - inicio, 1)
         resumen["run_id"] = run_id
         if usar_mlflow:
@@ -373,6 +441,7 @@ def main() -> None:
         "n_publicados": sum(1 for c in casos if c["origen"] == "publicado"),
         "n_propios": sum(1 for c in casos if c["origen"] == "propio"),
         "hilos": args.hilos, "mlflow": cfg.mlflow_uri if usar_mlflow else "no usado",
+        "juez": args.juez if usar_mlflow else "", "rpm": {m: n for m, n in rpm.items() if n},
     }
     escribir_evidencia(args.salida, resumenes, detalles, meta)
     print(f"Evidencia escrita en {args.salida}/comparacion.md", file=sys.stderr)
