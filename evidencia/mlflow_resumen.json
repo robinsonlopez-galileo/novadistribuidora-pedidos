@@ -1,0 +1,61 @@
+{
+  "corridas": [
+    {
+      "nombre": "reglas",
+      "run_id": "9431d5f1b61d484bab67a195c91e43d8",
+      "metricas": {
+        "lineas/mean": 0.9375,
+        "exacto/mean": 0.9140625,
+        "estado/mean": 0.9453125,
+        "total/mean": 0.9375,
+        "precios/mean": 0.9375,
+        "fecha_entrega/mean": 0.984375,
+        "sustituciones/mean": 1.0,
+        "pendientes/mean": 0.9453125,
+        "motivos_revision/mean": 0.9453125,
+        "contrato/mean": 1.0,
+        "exacto_publicado": 1.0,
+        "exacto_propio": 0.75,
+        "exacto": 0.9140625,
+        "estado": 0.9453125,
+        "lineas": 0.9375,
+        "precios": 0.9375,
+        "total": 0.9375,
+        "fecha_entrega": 0.984375,
+        "sustituciones": 1.0,
+        "pendientes": 0.9453125,
+        "motivos_revision": 0.9453125,
+        "contrato": 1.0,
+        "errores": 0.0,
+        "latencia_media_s": 0.32276875,
+        "latencia_p50_s": 0.26844999999999997,
+        "latencia_p95_s": 0.6556449999999998,
+        "extraccion_p50_s": 0.0003,
+        "extraccion_p95_s": 0.0007,
+        "costo_total_usd": 0.0,
+        "costo_por_pedido_usd": 0.0,
+        "costo_por_1000_pedidos_usd": 0.0,
+        "tokens_entrada_medios": 0.0,
+        "tokens_salida_medios": 0.0,
+        "duracion_s": 27.8
+      }
+    }
+  ],
+  "trazas_api": {
+    "total": 135,
+    "estados": {
+      "requiere_revision": 51,
+      "error": 1,
+      "confirmado": 75,
+      "fuera_de_alcance": 8
+    },
+    "extractores": {
+      "reglas": 134,
+      "\u2014": 1
+    },
+    "respaldo": {
+      "false": 134,
+      "\u2014": 1
+    }
+  }
+}
