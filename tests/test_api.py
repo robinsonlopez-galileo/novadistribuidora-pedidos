@@ -94,6 +94,25 @@ def test_json_mal_formado_422(api):
     assert "JSON" in r.json()["detail"]
 
 
+@pytest.mark.parametrize("codificacion", ["cp1252", "latin-1"])
+def test_cuerpo_con_acentos_desde_consola_de_windows(catalogo, codificacion):
+    """curl en Git Bash/cmd envía los acentos en cp1252: debe atenderse igual que en UTF-8."""
+    extractor = ExtractorFijo(interp(item("kola 600", ["B01"], 2)))
+    cuerpo = ('{"cliente_id": "C001", "fecha_hora": "2026-11-23T15:20", '
+              '"mensajes": ["Buenas, mándeme 2 fardos de kola 600", "y algo de energía"]}')
+    with cliente_http(catalogo, extractor)[0] as c:
+        r = c.post("/v1/pedidos/interpretar", content=cuerpo.encode(codificacion),
+                   headers={"content-type": "application/json"})
+    assert r.status_code == 200, r.text
+    assert r.json()["lineas"][0]["sku"] == "B01"
+
+
+def test_json_mal_formado_con_acentos_sigue_siendo_422(api):
+    r = api.post("/v1/pedidos/interpretar", content='{"mensajes": ["mándeme"'.encode("cp1252"),
+                 headers={"content-type": "application/json"})
+    assert r.status_code == 422 and "JSON" in r.json()["detail"]
+
+
 def test_health_ok(catalogo):
     with cliente_http(catalogo, ExtractorFijo(interp()))[0] as c:
         r = c.get("/health")

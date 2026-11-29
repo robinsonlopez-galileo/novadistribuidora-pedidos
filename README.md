@@ -101,6 +101,9 @@ Respuesta (resumida): `estado: requiere_revision`, líneas `B01 × 2` y `B11 × 
 `total: 840.0`, `fecha_entrega: 2026-11-26`, el aceite como pendiente `producto_ambiguo` con opciones
 `A06` y `A07`, y la confirmación para el cliente.
 
+Los acentos funcionan aunque la consola los envíe en cp1252 (curl en Git Bash o cmd de Windows): la API
+convierte a UTF-8 cualquier cuerpo que no lo esté, en lugar de rechazarlo.
+
 | Situación | Respuesta |
 |---|---|
 | Pedido válido | 200 con el contrato del Anexo; `estado` es `confirmado`, `requiere_revision` o `fuera_de_alcance` |
@@ -167,7 +170,7 @@ bash scripts/generar_evidencia.sh            # ver evidencia/LEEME.md
 ```bash
 python -m venv .venv && source .venv/bin/activate      # Windows: .venv\Scripts\activate
 pip install -r docker/requirements-dev.txt
-python -m pytest -q            # 83 pruebas, ninguna llama al modelo (2 usan publicados/ y se omiten sin él)
+python -m pytest -q            # 86 pruebas, ninguna llama al modelo (2 usan publicados/ y se omiten sin él)
 ruff check .
 PYTHONPATH=src PUBLICADOS_DIR=publicados uvicorn pedidos.api:app --port 8000
 ```
@@ -206,6 +209,7 @@ traza en MLflow y que la API siga respondiendo con MLflow detenido (`scripts/pru
 | `/health` dice que el modelo falló recientemente | Clave inválida, sin saldo o modelo inexistente: vea `docker compose logs api`. |
 | MLflow no muestra trazas | Espere unos segundos (se envían en segundo plano) y revise que `/health` diga `"mlflow": true`. |
 | `env file .env not found` | Falta el paso 3 (`cp .env.example .env`). |
+| `There was an error parsing the body` con curl en Windows | Versión anterior a la conversión de codificación: `git pull` y `docker compose up -d --build`. |
 | Puerto 5000 u 8000 ocupado | Libérelo o cambie el puerto publicado en `docker-compose.yml`. |
 
 ## Autoría

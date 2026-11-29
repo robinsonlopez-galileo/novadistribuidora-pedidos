@@ -40,6 +40,55 @@ def _motivo(error: dict) -> dict:
     return {"campo": campo, "motivo": texto}
 
 
+class CuerpoEnUTF8:
+    """Middleware ASGI: convierte a UTF-8 los cuerpos que no lo están.
+
+    La consola de Windows (curl en Git Bash o cmd) envía los acentos en cp1252; sin esto FastAPI responde
+    400 "There was an error parsing the body" y el cliente pierde el pedido. Se reintenta como cp1252 y,
+    si tampoco sirve, como latin-1 (que nunca falla). Un JSON mal formado sigue siendo 422.
+    """
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http" or scope.get("method") not in {"POST", "PUT", "PATCH"}:
+            await self.app(scope, receive, send)
+            return
+        partes, mas = [], True
+        while mas:
+            mensaje = await receive()
+            if mensaje["type"] != "http.request":
+                await self.app(scope, _repetir([mensaje], receive), send)
+                return
+            partes.append(mensaje.get("body", b""))
+            mas = mensaje.get("more_body", False)
+        cuerpo = b"".join(partes)
+        try:
+            cuerpo.decode("utf-8")
+        except UnicodeDecodeError:
+            try:
+                texto = cuerpo.decode("cp1252")
+            except UnicodeDecodeError:
+                texto = cuerpo.decode("latin-1")
+            cuerpo = texto.encode("utf-8")
+            cabeceras = [(k, v) for k, v in scope["headers"] if k.lower() != b"content-length"]
+            cabeceras.append((b"content-length", str(len(cuerpo)).encode()))
+            scope = {**scope, "headers": cabeceras}
+            log.info("Cuerpo recibido en una codificación distinta de UTF-8; convertido")
+        await self.app(scope, _repetir([{"type": "http.request", "body": cuerpo, "more_body": False}], receive),
+                       send)
+
+
+def _repetir(mensajes: list, receive):
+    pendientes = list(mensajes)
+
+    async def recibir():
+        return pendientes.pop(0) if pendientes else await receive()
+
+    return recibir
+
+
 def crear_app(servicio: ServicioPedidos | None = None, monitor=None,
               config: Configuracion | None = None) -> FastAPI:
     """Fábrica de la app. Las pruebas inyectan el servicio y un monitor sin red."""
@@ -70,6 +119,7 @@ def crear_app(servicio: ServicioPedidos | None = None, monitor=None,
         version=__version__,
         lifespan=ciclo_de_vida,
     )
+    app.add_middleware(CuerpoEnUTF8)
 
     @app.exception_handler(RequestValidationError)
     async def _validacion(_request: Request, exc: RequestValidationError):
