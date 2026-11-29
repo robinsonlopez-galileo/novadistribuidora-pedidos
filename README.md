@@ -130,6 +130,7 @@ Los resultados se escriben en `evidencia/comparacion.md`. Opciones:
 ```bash
 docker compose run --rm evaluacion --alternativas reglas llm:google/gemini-3.5-flash-lite:v2 --limite 10
 docker compose run --rm evaluacion --juez openai/gpt-5-mini      # agrega el juez LLM del mensaje al cliente
+docker compose run --rm evaluacion --rpm google/gemini-3.8-flash=10   # límite de solicitudes por minuto
 ```
 
 La prueba de operación reproduce lo que hará el equipo docente: envía los casos por HTTP y mide la
@@ -170,7 +171,7 @@ bash scripts/generar_evidencia.sh            # ver evidencia/LEEME.md
 ```bash
 python -m venv .venv && source .venv/bin/activate      # Windows: .venv\Scripts\activate
 pip install -r docker/requirements-dev.txt
-python -m pytest -q            # 86 pruebas, ninguna llama al modelo (2 usan publicados/ y se omiten sin él)
+python -m pytest -q            # 89 pruebas, ninguna llama al modelo (2 usan publicados/ y se omiten sin él)
 ruff check .
 PYTHONPATH=src PUBLICADOS_DIR=publicados uvicorn pedidos.api:app --port 8000
 ```
@@ -210,6 +211,7 @@ traza en MLflow y que la API siga respondiendo con MLflow detenido (`scripts/pru
 | MLflow no muestra trazas | Espere unos segundos (se envían en segundo plano) y revise que `/health` diga `"mlflow": true`. |
 | `env file .env not found` | Falta el paso 3 (`cp .env.example .env`). |
 | `There was an error parsing the body` con curl en Windows | Versión anterior a la conversión de codificación: `git pull` y `docker compose up -d --build`. |
+| La evaluación muestra `TooManyRequests` / `Rate limit exceeded: new-account-rpm` | OpenRouter limita a 20 solicitudes por minuto algunos modelos en cuentas nuevas. La evaluación espera y reintenta (sin contar la espera en la latencia) y aplica 18/min a `google/gemini-3.8-flash`; para otro modelo use `--rpm MODELO=N`. |
 | Puerto 5000 u 8000 ocupado | Libérelo o cambie el puerto publicado en `docker-compose.yml`. |
 
 ## Autoría

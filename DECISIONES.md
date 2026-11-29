@@ -103,6 +103,15 @@ como ejemplos (contaminaría la evaluación con los casos publicados).
 entre «48 latas» (sueltas) y «48 fardos», que son los errores más caros. La comparación v1/v2 en
 `evidencia/comparacion.md` mide si ese costo extra se justifica.
 
+**Iteración con el modelo real (2026-11-28).** La primera corrida falló en dos casos publicados (D001 y
+D057) por la misma causa: «5 shampoo brisa sobre 10 ml» y «seis shampoo brisa» se leyeron como sobres
+sueltos (5 de 24 no se convierten) en lugar de displays. La regla 4 se reescribió en términos generales:
+la presentación que forma parte del nombre no es una unidad, y solo hay unidades sueltas cuando la palabra
+de unidad (botellas, latas, sobres…) va entre el número y el producto. Los fallos en casos **propios**
+(P012, «lo de siempre, pero de azúcar que sean 5», y P025, corrección con un nombre más general) se
+dejaron sin tocar a propósito: ajustar las instrucciones con ellos quitaría a los casos propios su valor
+de conjunto no visto (D3, criterio 1). Quedan como limitación conocida.
+
 ## D5 · Salida estructurada con JSON Schema estricto
 
 **Decisión.** `with_structured_output(Interpretacion, method="json_schema", strict=True, include_raw=True)`.

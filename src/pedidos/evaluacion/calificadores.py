@@ -6,6 +6,7 @@ con politicas.md: un juez agregaría costo, latencia y variabilidad sin aportar 
 
 from __future__ import annotations
 
+import time
 from collections import Counter
 
 from pydantic import ValidationError
@@ -160,8 +161,10 @@ def juez_mensaje(modelo: str):
         cumple: bool = Field(description="true si la confirmación cumple todos los criterios")
         motivo: str = Field(description="una oración que explica la decisión")
 
-    cadena = crear_modelo(modelo, timeout_s=60, reintentos=1, max_tokens=400).with_structured_output(
-        Veredicto, method="json_schema", strict=True)
+    # Los modelos con razonamiento gastan tokens antes de responder: con un tope bajo (antes 400) la
+    # respuesta llegaba vacía y el juez fallaba en todos los casos. Razonamiento bajo y tope amplio.
+    cadena = crear_modelo(modelo, timeout_s=90, reintentos=2, razonamiento="low",
+                          max_tokens=4000).with_structured_output(Veredicto, method="json_schema", strict=True)
 
     @scorer(name="mensaje_cliente_juez")
     def _juez(inputs, outputs) -> Feedback:
@@ -171,7 +174,16 @@ def juez_mensaje(modelo: str):
                                            "pendientes", "motivos_revision")}
         contenido = (f"MENSAJES DEL TENDERO:\n{inputs.get('mensajes')}\n\nPEDIDO CALCULADO:\n{pedido}\n\n"
                      f"CONFIRMACIÓN:\n{outputs['mensaje_cliente']}")
-        v = cadena.invoke([SystemMessage(content=CRITERIOS_JUEZ), HumanMessage(content=contenido)])
+        mensajes = [SystemMessage(content=CRITERIOS_JUEZ), HumanMessage(content=contenido)]
+        for intento in range(5):
+            try:
+                v = cadena.invoke(mensajes)
+                break
+            except Exception as error:  # noqa: BLE001 - solo se reintenta el límite de tasa
+                texto = f"{type(error).__name__} {error}"
+                if intento == 4 or not ("TooManyRequests" in texto or "429" in texto):
+                    raise
+                time.sleep(10 * 2**intento)
         return Feedback(value=v.cumple, rationale=v.motivo,
                         source=AssessmentSource(source_type="LLM_JUDGE", source_id=modelo))
 
