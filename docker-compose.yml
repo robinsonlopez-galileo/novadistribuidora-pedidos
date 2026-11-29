@@ -1,0 +1,67 @@
+# NovaDistribuidora · toma de pedidos por WhatsApp
+#
+#   cp .env.example .env            # y poner OPENROUTER_API_KEY
+#   docker compose up -d --build    # API en :8000, MLflow en :5000
+#
+# Los archivos publicados por el equipo docente van en ./publicados (ver README).
+
+x-imagen: &imagen
+  build:
+    context: .
+    dockerfile: docker/Dockerfile
+  image: novadistribuidora-pedidos:1.0.0
+
+services:
+  mlflow:
+    <<: *imagen
+    container_name: pedidos-mlflow
+    # --allowed-hosts: MLflow 3 rechaza por defecto el Host "mlflow:5000" que usa la API dentro de la red.
+    command: >
+      mlflow server --host 0.0.0.0 --port 5000
+      --backend-store-uri sqlite:////mlflow/mlflow.db
+      --serve-artifacts --artifacts-destination /mlflow/artefactos
+      --workers 2
+      --allowed-hosts mlflow,mlflow:5000,localhost,localhost:5000,127.0.0.1,127.0.0.1:5000
+    ports:
+      - "5000:5000"
+    volumes:
+      - mlflow-datos:/mlflow
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:5000/health', timeout=2)"]
+      interval: 10s
+      timeout: 3s
+      start_period: 30s
+      retries: 5
+    restart: unless-stopped
+
+  api:
+    <<: *imagen
+    container_name: pedidos-api
+    env_file: .env
+    environment:
+      PUBLICADOS_DIR: /publicados
+      MLFLOW_TRACKING_URI: http://mlflow:5000
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./publicados:/publicados:ro
+    # Sin depends_on: la API arranca y atiende aunque MLflow no esté (GET /health lo informa).
+    restart: unless-stopped
+
+  # Evaluación (no se levanta con "up"): docker compose run --rm evaluacion
+  evaluacion:
+    <<: *imagen
+    profiles: ["evaluacion"]
+    env_file: .env
+    environment:
+      PUBLICADOS_DIR: /publicados
+      MLFLOW_TRACKING_URI: http://mlflow:5000
+    user: "0:0"
+    volumes:
+      - ./publicados:/publicados:ro
+      - ./evidencia:/app/evidencia
+    entrypoint: ["python", "-m", "pedidos.evaluacion"]
+    command: []
+
+volumes:
+  mlflow-datos:

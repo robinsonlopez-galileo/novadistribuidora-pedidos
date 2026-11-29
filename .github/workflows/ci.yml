@@ -23,3 +23,28 @@ jobs:
       - name: Pruebas
         run: python -m pytest -q
 
+  docker:
+    name: Docker Compose de punta a punta
+    runs-on: ubuntu-latest
+    needs: pruebas
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Datos sintéticos y .env sin clave (la API usa el extractor por reglas)
+        run: |
+          pip install "pandas==3.1.1" "pyarrow==26.0.1"
+          PYTHONPATH=src python -m pedidos.sintetico publicados
+          cp .env.example .env
+          sed -i 's/^OPENROUTER_API_KEY=.*/OPENROUTER_API_KEY=/' .env
+      - name: Construir y levantar
+        run: docker compose up -d --build
+      - name: Probar contrato, trazas y caída de MLflow
+        run: bash scripts/prueba_compose.sh
+      - name: Registros
+        if: always()
+        run: docker compose logs --tail 100
+      - name: Apagar
+        if: always()
+        run: docker compose down -v

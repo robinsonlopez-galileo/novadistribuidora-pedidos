@@ -1,0 +1,13 @@
+.git
+.github
+.env
+.venv
+publicados
+evidencia
+mlruns
+mlartifacts
+**/__pycache__
+**/*.pyc
+.pytest_cache
+.ruff_cache
+tests
