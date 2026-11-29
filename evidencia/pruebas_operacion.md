@@ -1,19 +1,19 @@
 # Prueba de operación
 
-Fecha: 2026-11-28 20:15 · API `http://localhost:8000` · extractor `reglas` · `scripts/prueba_operacion.py`
+Fecha: 2026-11-28 22:49 · API `http://localhost:8000` · extractor `llm:google/gemini-3.5-flash-lite:v2` · `scripts/prueba_operacion.py`
 
 ## 1. Estado inicial
 
 ```json
 {
-  "estado": "degradado",
-  "motivo": "Sin modelo de lenguaje configurado (falta OPENROUTER_API_KEY o EXTRACTOR=reglas): se usa el extractor por reglas",
+  "estado": "ok",
+  "motivo": null,
   "dependencias": {
     "mlflow": true,
     "datos": true,
-    "modelo_lenguaje": false
+    "modelo_lenguaje": true
   },
-  "extractor": "reglas",
+  "extractor": "llm:google/gemini-3.5-flash-lite:v2",
   "version": "1.0.0"
 }
 ```
@@ -22,9 +22,9 @@ Fecha: 2026-11-28 20:15 · API `http://localhost:8000` · extractor `reglas` · 
 
 | Conjunto | Casos | HTTP 200 | Correctos* | Latencia media | p50 | p95 | máx |
 |---|---|---|---|---|---|---|---|
-| `mensajes_dev.jsonl` | 84 | 84 | 84 | 0.00 s | 0.00 s | 0.01 s | 0.02 s |
-| `casos_propios.jsonl` | 44 | 44 | 33 | 0.00 s | 0.00 s | 0.01 s | 0.01 s |
-| ↳ con diferencias | P001, P002, P003, P009, P016, P025, P028, P037, P038, P040, P041 | | | | | | |
+| `mensajes_dev.jsonl` | 84 | 84 | 84 | 1.25 s | 1.23 s | 1.66 s | 2.01 s |
+| `casos_propios.jsonl` | 44 | 44 | 42 | 1.17 s | 1.15 s | 1.54 s | 1.80 s |
+| ↳ con diferencias | P012, P025 | | | | | | |
 
 \* Estado, líneas, total, fecha de entrega y motivos de revisión iguales a la respuesta esperada. El detalle por criterio está en `comparacion.md`.
 
@@ -45,11 +45,11 @@ Fecha: 2026-11-28 20:15 · API `http://localhost:8000` · extractor `reglas` · 
 
 ## 4. Caída y regreso de MLflow
 
-- `docker compose stop mlflow`: /health pasó a `degradado` en 4 s.
-- Motivo informado: «MLflow no disponible: MLflow no responde en http://127.0.0.1:5000 (ConnectError); las solicitudes se atienden y sus trazas quedan en cola hasta que vuelva | Sin modelo de lenguaje configurado (falta OPENROUTER_API_KEY o EXTRACTOR=reglas): se usa el extractor por reglas»
-- 5 pedidos con MLflow detenido: todos 200, latencia media 0.01 s.
+- `docker compose stop mlflow`: /health pasó a `degradado` en 5 s.
+- Motivo informado: «MLflow no disponible: MLflow no responde en http://mlflow:5000 (ConnectError); las solicitudes se atienden y sus trazas quedan en cola hasta que vuelva»
+- 5 pedidos con MLflow detenido: todos 200, latencia media 1.40 s.
 
 - `docker compose start mlflow`: /health volvió a ver MLflow en 10 s.
-- Trazas en MLflow: 129 antes de la caída y 135 después del regreso (5 solicitudes atendidas durante la caída y 1 después). Las trazas de la caída llegaron 2 s después del regreso (quedaron en cola).
+- Trazas en MLflow: 129 antes de la caída y 135 después del regreso (5 solicitudes atendidas durante la caída y 1 después). Las trazas de la caída llegaron 1 s después del regreso (quedaron en cola).
 
-Latencia de todas las solicitudes de la sección 2: p50 0.00 s, p95 0.01 s.
+Latencia de todas las solicitudes de la sección 2: p50 1.20 s, p95 1.63 s.
