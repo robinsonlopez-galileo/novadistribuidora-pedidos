@@ -11,6 +11,7 @@ pedidos-whatsapp y pedidos-evaluacion y la corrida de evaluación más reciente.
 from __future__ import annotations
 
 import argparse
+import sys
 import time
 from pathlib import Path
 
@@ -30,6 +31,9 @@ def corridas(base: str, exp: str) -> list[dict]:
 
 
 def main() -> None:
+    # La consola de Windows (o una tubería como `| tee`) usa cp1252; la salida lleva ↳, «», etc.
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     p = argparse.ArgumentParser()
     p.add_argument("--mlflow", default="http://localhost:5000")
     p.add_argument("--salida", type=Path, default=Path("evidencia/capturas"))

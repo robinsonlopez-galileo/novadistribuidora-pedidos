@@ -18,6 +18,7 @@ import argparse
 import json
 import statistics
 import subprocess
+import sys
 import time
 from pathlib import Path
 
@@ -87,6 +88,9 @@ def esperar(condicion, segundos: float) -> float | None:
 
 
 def main() -> None:
+    # La consola de Windows (o una tubería como `| tee`) usa cp1252; la salida lleva ↳, «», etc.
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     p = argparse.ArgumentParser()
     p.add_argument("--api", default="http://localhost:8000")
     p.add_argument("--mlflow", default="http://localhost:5000")

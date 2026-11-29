@@ -83,12 +83,45 @@ instrucciones ni reglas; (2) cero errores de contrato; (3) latencia de extracci�
 alternativas a menos de 2 puntos de exactitud, la más barata. Siguiendo la recomendación de la sesión 7,
 no se elige el modelo más inteligente sino el más barato que cumple.
 
-**Resultados.** Ver la tabla de [`evidencia/comparacion.md`](evidencia/comparacion.md). La alternativa
-`reglas` llega al 100 % en los 84 casos publicados (sus reglas se ajustaron con ellos), pero baja al 75 % en
-los 44 propios: se equivoca con mensajes en inglés, abreviaturas («fdos», «cjas»), números escritos con
-palabras dentro de un audio, reclamos que mencionan productos y textos de inyección que contienen
-palabras del catálogo. Esa caída es la razón para usar un LLM: los casos del equipo docente no están
-publicados y traen situaciones fuera del catálogo.
+**Resultados** (segunda corrida, 2026-11-28, 128 casos; detalle en
+[`evidencia/comparacion.md`](evidencia/comparacion.md) y en las corridas del experimento `pedidos-evaluacion`):
+
+| Alternativa | Exacto | Publicados (84) | Propios (44) | Errores | Extracción p95 | USD por 1 000 pedidos | Mensaje (juez) |
+|---|---|---|---|---|---|---|---|
+| `reglas` | 91.4 % | 100 % | 75.0 % | 0 | 0.00 s | 0.00 | 75.0 % |
+| **`gemini-3.5-flash-lite` v2** | **98.4 %** | **100 %** | **95.5 %** | **0** | **2.74 s** | **1.45** | **78.9 %** |
+| `gemini-3.5-flash-lite` v1 | 96.9 % | 97.6 % | 95.5 % | 0 | 3.77 s | 1.42 | 73.4 % |
+| `gemini-3.8-flash` v2 | 98.4 % | 100 % | 95.5 % | 2 | 8.04 s | 5.03 | 71.9 % |
+
+Aplicando el criterio:
+
+1. **Casos propios**: las tres alternativas con LLM empatan en 95.5 % (42 de 44) y superan a `reglas`
+   (75 %). Fallan en los mismos dos casos, P012 y P025 (ver D4).
+2. **Errores**: `gemini-3.8-flash` tuvo 2. Es un modelo con razonamiento: gasta tokens antes de responder y
+   con el tope de 2 000 la salida estructurada llegó cortada (`"unidad": "unidad"`, sin `accion`). Para
+   evitarlo habría que subir el tope y pagar todavía más. `flash-lite` no tuvo ninguno.
+3. **Latencia**: solo `flash-lite` v2 queda bajo 3 s en p95 (2.74 s); `gemini-3.8-flash` triplica
+   la latencia (8.04 s), y además OpenRouter limita a 20 solicitudes por minuto ese modelo en cuentas nuevas.
+4. **Costo**: con la misma exactitud, `gemini-3.8-flash` cuesta 3.5 veces más (USD 5.03 contra 1.45 por
+   cada 1 000 pedidos).
+
+Se elige **`google/gemini-3.5-flash-lite` con instrucciones v2**: iguala la mejor exactitud, es la única
+que cumple los cuatro puntos y es la más barata entre las de mejor calidad. Frente a v1, los ejemplos
+cuestan unos 800 tokens más por solicitud (+USD 0.03 por cada 1 000 pedidos) y aportan 1.5 puntos de
+exactitud, menos latencia en p95 y mejores confirmaciones según el juez; el costo extra se justifica.
+`reglas` queda como respaldo cuando el modelo falla (D6): pierde exactitud en casos nuevos (mensajes en
+inglés, abreviaturas como «fdos», números con palabras dentro de un audio, reclamos que mencionan
+productos, inyecciones con palabras del catálogo), pero mantiene el servicio sin costo.
+
+**Juez del mensaje al cliente.** El juez (`openai/gpt-5-mini`, otra familia de modelos para no
+calificarse a sí mismo) acepta entre 72 % y 79 % de las confirmaciones. Como el mensaje sale de una
+plantilla (D7), sus objeciones apuntan sobre todo a la plantilla y no al modelo; sus motivos por caso
+quedan en MLflow (`evidencia/capturas/05_corrida_calificaciones.png`) como insumo para mejorarla. Es una
+métrica orientativa: la calidad del pedido se califica con código, contra la respuesta esperada (D11).
+
+**Primera corrida.** La primera vez (`evidencia/corrida_1/`) `gemini-3.8-flash` dio 30.5 % por 89
+respuestas 429 del límite de solicitudes y el juez falló porque su tope de 400 tokens se agotaba en el
+razonamiento. Ambas fallas eran de la medición y no del modelo; se corrigieron antes de decidir (D4 y D11).
 
 ## D4 · Instrucciones con ejemplos (v2)
 
@@ -96,7 +129,7 @@ publicados y traen situaciones fuera del catálogo.
 SKU reales (unidades sueltas, sin cantidad, pedido habitual con exclusión, ambiguo, inexistente, corrección,
 docenas, inyección y mensaje sin pedido). `v1` tiene las mismas reglas sin ejemplos.
 
-**Alternativas.** v1 (más barata: unos 600 tokens menos por solicitud, ~2 000 contra ~2 600); usar casos de `mensajes_dev.jsonl`
+**Alternativas.** v1 (más barata: unos 800 tokens menos por solicitud, ~3 300 contra ~4 200 con el catálogo); usar casos de `mensajes_dev.jsonl`
 como ejemplos (contaminaría la evaluación con los casos publicados).
 
 **Justificación.** Los ejemplos fijan el formato de las acciones `corregir` y `quitar` y la diferencia
