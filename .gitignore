@@ -1,0 +1,24 @@
+# Credenciales
+.env
+
+# Datos publicados: nunca en Git (ver publicados/LEEME.md)
+/publicados/*
+!/publicados/LEEME.md
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+
+# MLflow local
+mlruns/
+mlartifacts/
+mlflow.db
+
+# Sistema
+.DS_Store
+Thumbs.db
