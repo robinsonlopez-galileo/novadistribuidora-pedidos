@@ -1,0 +1,2 @@
+alternativa,casos,exacto_publicado,exacto_propio,exacto,estado,lineas,precios,total,fecha_entrega,sustituciones,pendientes,motivos_revision,contrato,errores,latencia_media_s,latencia_p50_s,latencia_p95_s,extraccion_p50_s,extraccion_p95_s,costo_total_usd,costo_por_pedido_usd,costo_por_1000_pedidos_usd,tokens_entrada_medios,tokens_salida_medios,duracion_s,run_id
+reglas,128,1.0,0.75,0.9140625,0.9453125,0.9375,0.9375,0.9375,0.984375,1.0,0.9453125,0.9453125,1.0,0,0.32276875,0.26844999999999997,0.6556449999999998,0.0003,0.0007,0.0,0.0,0.0,0,0,27.8,9431d5f1b61d484bab67a195c91e43d8
